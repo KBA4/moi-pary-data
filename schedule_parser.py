@@ -1,0 +1,109 @@
+"""Разбор PDF с недельным расписанием одного курса -> dict.
+Макет: сверху названия групп (каждая группа = 2 подколонки: белая | зелёная неделя),
+слева номер пары; дни недели идут блоками, новый день начинается когда номер пары снова 1.
+Объединённая по горизонтали ячейка (pdfplumber отдаёт None во 2-й подколонке) = пара на обе недели."""
+import re, pdfplumber
+from collections import Counter
+from common import TEACH, CAB, teacher_key
+
+def _lines(s):
+    return [re.sub(r"\s+", " ", l).strip() for l in (s or "").split("\n") if l.strip()]
+
+def _build_vocab(tables):
+    v = set()
+    for t in tables:
+        for r in t:
+            for c in r:
+                for l in _lines(c):
+                    for w in re.findall(r"[А-Яа-яЁё\-]{6,}", l):
+                        v.add(w.lower())
+    return v
+
+def _join_lines(lines, vocab):
+    out = ""
+    for l in lines:
+        if not out:
+            out = l; continue
+        last = out.split(" ")[-1]; first = l.split(" ")[0]
+        if (last + first).lower().strip("-") in vocab and first[:1].islower():
+            out += l
+        elif out.endswith("-"):
+            out += l
+        else:
+            out += " " + l
+    return out
+
+def parse_cell(raw, vocab, surnames):
+    s = _join_lines(_lines(raw), vocab)
+    if not s or s in ("-", "---"):
+        return None
+    m = TEACH.search(s)
+    teacher = cab = None; subject = s
+    if m:
+        subject = s[:m.start()].strip()
+        teacher = teacher_key(m)
+        mc = CAB.match(s[m.end():].strip())
+        if mc: cab = mc.group(1).replace(" ", "")
+    else:
+        words = s.split(" ")
+        if len(words) > 2 and words[-1] in surnames:
+            teacher = surnames[words[-1]]; subject = " ".join(words[:-1])
+    return {"subject": subject, "teacher": teacher, "cab": cab}
+
+def parse_schedule(path):
+    with pdfplumber.open(path) as pdf:
+        tables = []
+        for p in pdf.pages:
+            tables += p.extract_tables()
+    vocab = _build_vocab(tables)
+    cnt = {}
+    for t in tables:
+        for r in t:
+            for c in r:
+                for m in TEACH.finditer((c or "").replace("\n", " ")):
+                    cnt.setdefault(m.group(1), set()).add(teacher_key(m))
+    surnames = {k: next(iter(v)) for k, v in cnt.items() if len(v) == 1}
+
+    groups = {}
+    for t in tables:
+        if not t or not t[0] or len(t[0]) < 4: continue
+        hdr = t[0]
+        starts = [c for c in range(2, len(hdr)) if (hdr[c] or "").strip()]
+        if not starts: continue
+        spans = []
+        for i, c in enumerate(starts):
+            end = starts[i + 1] if i + 1 < len(starts) else len(hdr)
+            spans.append((hdr[c].strip(), c, end))
+        day = -1
+        for r in t[1:]:
+            num = (r[1] or "").strip() if len(r) > 1 else ""
+            if num == "1": day += 1
+            if day < 0: continue
+            pair = int(num) if num.isdigit() else 0   # 0 = «Разговоры о важном»
+            for name, c0, c1 in spans:
+                left = r[c0]
+                if c1 - c0 >= 2:
+                    right = r[c0 + 1]
+                    if right is None: right = left   # объединённая ячейка
+                else:
+                    right = left
+                for wk, v in (("w", left), ("g", right)):
+                    cell = parse_cell(v, vocab, surnames)
+                    if not cell: continue
+                    cell["n"] = pair
+                    groups.setdefault(name, {}).setdefault(wk, {}).setdefault(str(day), []).append(cell)
+    for weeks in groups.values():
+        for wk in weeks.values():
+            for d in wk: wk[d].sort(key=lambda x: x["n"])
+    return groups
+
+if __name__ == "__main__":
+    import sys
+    g = parse_schedule(sys.argv[1])
+    print(len(g), "групп")
+    subs = Counter()
+    for w in g.values():
+        for d in w.values():
+            for l in d.values():
+                for c in l: subs[c["subject"]] += 1
+    for s, n in sorted(subs.items()): print(n, s)
