@@ -93,7 +93,7 @@ def main():
                     path = yadisk.download(links["changes"], src, os.path.join(tmp, re.sub(r"[^\w.]", "_", name)))
                 h = sha(path)
                 if seen_sha.get(name) == h: continue
-                day = parse_changes(path, TODAY)
+                day = parse_changes(path, TODAY, name)
                 day["file"] = name; day["modified"] = modified
                 prev = days.get(day["date"])
                 if prev is None or (prev.get("modified") or "") <= modified:   # на одну дату побеждает свежий файл
