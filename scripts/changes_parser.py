@@ -92,17 +92,47 @@ def parse_target(s):
     if note: res["note"] = note
     return res
 
-def parse_changes(path, today=None):
+def _norm_text(t):
+    t = re.sub(r"-\s*\n\s*", "", t or "")          # перенос слова: «де-\nкабря»
+    return re.sub(r"\s+", " ", t).strip()
+
+MONTH_RE = "|".join(MONTHS)
+
+def find_date(text, name, today):
+    """Дата замен: из шапки файла в любом виде («на 4 декабря (пятница)», «на 4 декабря 2026 г.», «на 04.12.2026»),
+    а если не нашлась — из названия файла («4 декабря (изм в 15.35).pdf»). Возвращает (date, откуда)."""
+    def pick(day, month):
+        cand = []
+        for y in (today.year - 1, today.year, today.year + 1):
+            try: cand.append(dt.date(y, month, day))
+            except ValueError: pass
+        return min(cand, key=lambda d: abs((d - today).days)) if cand else None
+    t = _norm_text(text).lower()
+    found = list(re.finditer(r"(?<!\d)(\d{1,2})\s*(" + MONTH_RE + r")", t))
+    # предпочитаем «на 4 декабря», а не «утверждаю: 3 декабря»
+    found.sort(key=lambda m: 0 if t[max(0, m.start() - 4):m.start()].strip().endswith("на") else 1)
+    for m in found:
+        d = pick(int(m.group(1)), MONTHS[m.group(2)])
+        if d: return d, "шапка"
+    m = re.search(r"на\s*(\d{1,2})\.(\d{2})(?:\.(\d{2,4}))?", t)
+    if m:
+        d = pick(int(m.group(1)), int(m.group(2)))
+        if d: return d, "шапка (числами)"
+    m = re.search(r"(?<!\d)(\d{1,2})\s*(" + MONTH_RE + r")", (name or "").lower())
+    if m:
+        d = pick(int(m.group(1)), MONTHS[m.group(2)])
+        if d: return d, "название файла"
+    return None, None
+
+def parse_changes(path, today=None, name=None):
     today = today or dt.date.today()
     text, rows = read_any(path)
-    m = HEAD.search(text.replace("\n", " "))
-    if not m: raise ValueError("не найдена дата в шапке файла: " + path)
-    day, month = int(m.group(1)), MONTHS[m.group(2).lower()]
-    year = today.year
-    cand = [dt.date(y, month, day) for y in (today.year - 1, today.year, today.year + 1)]
-    date = min(cand, key=lambda d: abs((d - today).days))
-    week = "g" if re.search(r"зел[её]ная", text, re.I) else ("w" if re.search(r"бел(ая|ой)", text, re.I) else None)
-
+    date, how = find_date(text, name or os.path.basename(path), today)
+    if date is None:
+        raise ValueError("не найдена дата ни в шапке, ни в названии файла. Начало текста: «%s»" % _norm_text(text)[:160])
+    low = _norm_text(text).lower()
+    week = "g" if re.search(r"зел[её]н", low) else ("w" if re.search(r"бел(ая|ой)", low) else None)
+    weekday = DAYS[date.weekday()] if date.weekday() < 6 else "Воскресенье"
     start = academic_start_year(date)
     entries, practice = [], {}
     cur_group = None; prev = [None, None, None, None]; in_practice = False; plabel = None
@@ -151,7 +181,10 @@ def parse_changes(path, today=None):
         if tgt is None: tgt = {"action": "replace"}
         e.update(tgt)
         entries.append(e)
-    return {"date": date.isoformat(), "weekday": m.group(3).capitalize(), "week": week,
+    if not entries and not practice:
+        raise ValueError("в файле не найдено ни одной строки замен (возможно, изменилась таблица). Строк таблицы: %d. Начало текста: «%s»"
+                         % (len(rows), _norm_text(text)[:160]))
+    return {"date": date.isoformat(), "weekday": weekday, "week": week, "date_from": how,
             "entries": entries, "practice": practice}
 
 if __name__ == "__main__":
