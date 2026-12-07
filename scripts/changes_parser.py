@@ -96,6 +96,22 @@ def _norm_text(t):
     t = re.sub(r"-\s*\n\s*", "", t or "")          # перенос слова: «де-\nкабря»
     return re.sub(r"\s+", " ", t).strip()
 
+
+def detect_mode(text):
+    """Определяет тип документа по заголовку на первой странице.
+
+    Заголовки являются контрактом источника: «Расписание занятий» означает
+    полный день, «Изменение занятий» — обычный список замен. Для старых
+    документов без распознаваемого заголовка оставляем совместимый режим
+    ``changes``.
+    """
+    normalized = _norm_text(text).lower()
+    if re.search(r"(?:^|\s)расписание\s+занятий(?:$|\s)", normalized):
+        return "full_schedule"
+    if re.search(r"(?:^|\\s)изменение\\s+занятий(?:$|\\s)", normalized):
+        return "changes"
+    return "changes"
+
 MONTH_RE = "|".join(MONTHS)
 
 def find_date(text, name, today):
@@ -131,6 +147,7 @@ def parse_changes(path, today=None, name=None):
     if date is None:
         raise ValueError("не найдена дата ни в шапке, ни в названии файла. Начало текста: «%s»" % _norm_text(text)[:160])
     low = _norm_text(text).lower()
+    mode = detect_mode(text)
     week = "g" if re.search(r"зел[её]н", low) else ("w" if re.search(r"бел(ая|ой)", low) else None)
     weekday = DAYS[date.weekday()] if date.weekday() < 6 else "Воскресенье"
     start = academic_start_year(date)
@@ -185,7 +202,7 @@ def parse_changes(path, today=None, name=None):
         raise ValueError("в файле не найдено ни одной строки замен (возможно, изменилась таблица). Строк таблицы: %d. Начало текста: «%s»"
                          % (len(rows), _norm_text(text)[:160]))
     return {"date": date.isoformat(), "weekday": weekday, "week": week, "date_from": how,
-            "entries": entries, "practice": practice}
+            "mode": mode, "entries": entries, "practice": practice}
 
 if __name__ == "__main__":
     import sys, json
