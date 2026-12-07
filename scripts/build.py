@@ -72,11 +72,17 @@ def main():
     # ---- 3. замены
     old = jload("changes.json", {"days": []})
     days = {d["date"]: d for d in old.get("days", [])}
+    # Старые записи ещё не имеют mode. Их исходники при наличии нужно
+    # разобрать повторно, даже если хеш файла не изменился.
+    needs_mode = {d.get("file") for d in days.values() if "mode" not in d and d.get("file")}
     try:
         if FIX:
             cands = []
             for f in sorted(os.listdir(os.path.join(ROOT, "tests/fixtures"))):
-                if f.startswith("changes_"):
+                ext = os.path.splitext(f)[1].lower()
+                # В фикстурах могут быть оба типа документа: имя файла не
+                # является надёжным признаком режима, его определяет заголовок.
+                if f != "course2.pdf" and ext in (".pdf", ".docx", ".doc"):
                     cands.append((os.path.join(ROOT, "tests/fixtures", f), f, "2026-12-01T00:00:00+00:00"))
         else:
             cands = []
@@ -92,7 +98,7 @@ def main():
                 else:
                     path = yadisk.download(links["changes"], src, os.path.join(tmp, re.sub(r"[^\w.]", "_", name)))
                 h = sha(path)
-                if seen_sha.get(name) == h: continue
+                if seen_sha.get(name) == h and name not in needs_mode: continue
                 day = parse_changes(path, TODAY, name)
                 day["file"] = name; day["modified"] = modified
                 prev = days.get(day["date"])
@@ -105,6 +111,10 @@ def main():
     except Exception as e:
         errors.append(f"changes folder: {e}")
     cutoff = (TODAY - dt.timedelta(days=KEEP_DAYS)).isoformat()
+    # Если источник старой записи недоступен, сохраняем её и применяем
+    # совместимый default. Новые/перечитанные записи уже содержат mode.
+    for d in days.values():
+        d.setdefault("mode", "changes")
     days = {k: v for k, v in days.items() if k >= cutoff}
     out = {"days": sorted(days.values(), key=lambda d: d["date"])}
     if jsave("changes.json", out): changed = True
