@@ -193,7 +193,16 @@ def parse_changes(path, today=None, name=None):
         e = {"group": gname, "course": group_course(gname, start), **pp}
         if sub: e["subgroup"] = sub
         e["old"] = teacher_key(mo) if mo else None
-        if oldt and not mo and oldt not in ("---", "-"): e["old_text"] = oldt
+        # В новом бланке «Расписание занятий» колонка «Заменить»
+        # содержит номер пары (например, «4»), а не название предмета.
+        # Это техническое значение нельзя сохранять как old_text:
+        # иначе приложение может показать его вместо предмета.
+        # Название восстановится по преподавателю и расписанию группы.
+        # У нового бланка встречаются также диапазоны вроде «3 или 4».
+        # Это тоже не предмет, а служебная пометка исходной пары.
+        old_is_pair_marker = bool(re.fullmatch(r"\d+(?:\s*(?:или|[-–])\s*\d+)?", oldt, re.I))
+        if oldt and not mo and not old_is_pair_marker and oldt not in ("---", "-"):
+            e["old_text"] = oldt
         tgt = parse_target(new)
         if tgt is None: tgt = {"action": "replace"}
         e.update(tgt)
