@@ -75,6 +75,7 @@ def main():
     # Старые записи ещё не имеют mode. Их исходники при наличии нужно
     # разобрать повторно, даже если хеш файла не изменился.
     needs_mode = {d.get("file") for d in days.values() if "mode" not in d and d.get("file")}
+    seen_sha = meta.get("changes_hash", {})
     try:
         if FIX:
             cands = []
@@ -91,7 +92,6 @@ def main():
                 cands.append((it, it["name"], it.get("modified") or ""))
             cands.sort(key=lambda x: x[2], reverse=True)
             cands = cands[:40]                       # новейшие файлы папки
-        seen_sha = meta.get("changes_hash", {})
         for src, name, modified in cands:
             try:
                 if FIX: path = src
@@ -126,8 +126,10 @@ def main():
         last = dated[-1]
         anchor = {"monday": monday(dt.date.fromisoformat(last["date"])).isoformat(), "week": last["week"]}
 
+    # Сохраняем именно обновлённый словарь: иначе хеши вычисляются,
+    # но после каждого запуска теряются и все PDF разбираются заново.
     new_meta = {"semester": sem, "week_anchor": anchor, "schedule_hash": hashes,
-                "changes_hash": meta.get("changes_hash", {}), "bells_from_site": bells_ok,
+                "changes_hash": seen_sha, "bells_from_site": bells_ok,
                 "errors": errors, "schema": 1}
     if changed or new_meta != {k: meta.get(k) for k in new_meta}:
         new_meta["data_updated"] = dt.datetime.now(dt.timezone.utc).isoformat(timespec="minutes") if changed else meta.get("data_updated")
