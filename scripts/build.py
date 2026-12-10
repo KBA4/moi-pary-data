@@ -112,7 +112,16 @@ def main():
                 else:
                     path = yadisk.download(links["changes"], src, os.path.join(tmp, re.sub(r"[^\w.]", "_", name)))
                 h = sha(path)
-                if seen_sha.get(name) == h and name not in needs_mode: continue
+                # Повторно разбираем не только старые записи без mode, но и
+                # ошибочно сохранённые пустые full_schedule. Иначе после
+                # исправления парсера тот же PDF навсегда останется с entries=[]:
+                # хеш уже был записан, поэтому обычный запуск его пропускал.
+                cached_day = days.get(next((k for k, v in days.items() if v.get("file") == name), ""))
+                needs_reparse = name in needs_mode or (
+                    cached_day is not None and cached_day.get("mode") == "full_schedule"
+                    and not cached_day.get("entries") and not cached_day.get("practice")
+                )
+                if seen_sha.get(name) == h and not needs_reparse: continue
                 day = parse_changes(path, TODAY, name)
                 day["file"] = name; day["modified"] = modified
                 prev = days.get(day["date"])
