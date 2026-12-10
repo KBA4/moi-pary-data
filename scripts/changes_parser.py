@@ -1,7 +1,7 @@
 """Разбор файла «Изменение занятий» (PDF / DOCX / DOC) -> dict.
 Всё приводится к списку строк таблицы, дальше общая нормализация."""
 import re, subprocess, tempfile, os, datetime as dt
-from common import TEACH, GROUP, teacher_key, DAYS, group_course, academic_start_year
+from common import TEACH, GROUP, normalize_group, teacher_key, DAYS, group_course, academic_start_year
 
 MONTHS = {m: i + 1 for i, m in enumerate("января февраля марта апреля мая июня июля августа сентября октября ноября декабря".split())}
 HEAD = re.compile(r"на\s+(\d{1,2})\s+([а-яё]+)\s*\(([а-яё]+)\)", re.I)
@@ -108,7 +108,7 @@ def detect_mode(text):
     normalized = _norm_text(text).lower()
     if re.search(r"(?:^|\s)расписание\s+занятий(?:$|\s)", normalized):
         return "full_schedule"
-    if re.search(r"(?:^|\\s)изменение\\s+занятий(?:$|\\s)", normalized):
+    if re.search(r"(?:^|\s)изменение\s+занятий(?:$|\s)", normalized):
         return "changes"
     return "changes"
 
@@ -166,7 +166,7 @@ def parse_changes(path, today=None, name=None):
                 if not v: continue
                 if v in ("ПП", "УП"): plabel = v; continue
                 if v.lower().startswith("выходят"): plabel = "back"; continue
-                if GROUP.match(v): practice[v] = plabel
+                if GROUP.match(v): practice[normalize_group(v)] = plabel
             continue
         # 4 колонки: группа, пара, заменить, провести; 7 колонок: то же, но «заменить»=r[2], «провести»=r[5]
         if len(r) >= 7: g, p, old, new = r[0], r[1], r[2], r[5]
@@ -177,7 +177,7 @@ def parse_changes(path, today=None, name=None):
         if p is None: p = None
         if old is None: old = prev[2]
         if new is None: new = prev[3]
-        gt = _t(g)
+        gt = normalize_group(_t(g))
         if gt and GROUP.match(gt): cur_group = gt
         pp = parse_pair(p)
         if not pp or not cur_group:
