@@ -29,6 +29,20 @@ def sha(path): return hashlib.sha256(open(path, "rb").read()).hexdigest()[:16]
 
 def monday(d): return d - dt.timedelta(days=d.weekday())
 
+def non_study_days(years):
+    out = set()
+    for year in years:
+        # Зима: 1–8 января включительно.
+        for day in range(WINTER_START_DAY, WINTER_END_DAY + 1):
+            out.add(dt.date(year, 1, day).isoformat())
+        # Лето: 1 июля–31 августа включительно.
+        cur = dt.date(year, SUMMER_START_MONTH, 1)
+        end = dt.date(year, SUMMER_END_MONTH, 31)
+        while cur <= end:
+            out.add(cur.isoformat())
+            cur += dt.timedelta(days=1)
+    return sorted(out)
+
 def main():
     os.makedirs(DATA, exist_ok=True)
     meta = jload("meta.json", {})
@@ -128,8 +142,11 @@ def main():
 
     # Сохраняем именно обновлённый словарь: иначе хеши вычисляются,
     # но после каждого запуска теряются и все PDF разбираются заново.
+    calendar_years = range(TODAY.year - 1, TODAY.year + 3)
+    calendar = non_study_days(calendar_years)
     new_meta = {"semester": sem, "week_anchor": anchor, "schedule_hash": hashes,
-                "changes_hash": seen_sha, "bells_from_site": bells_ok,
+                "changes_hash": seen_sha, "non_study_days": calendar,
+                "bells_from_site": bells_ok,
                 "errors": errors, "schema": 1}
     if changed or new_meta != {k: meta.get(k) for k in new_meta}:
         new_meta["data_updated"] = dt.datetime.now(dt.timezone.utc).isoformat(timespec="minutes") if changed else meta.get("data_updated")
