@@ -119,7 +119,7 @@ def main():
                 cached_day = days.get(next((k for k, v in days.items() if v.get("file") == name), ""))
                 needs_reparse = name in needs_mode or (
                     cached_day is not None and cached_day.get("mode") == "full_schedule"
-                    and not cached_day.get("entries") and not cached_day.get("practice")
+                    and not cached_day.get("entries")
                 )
                 if seen_sha.get(name) == h and not needs_reparse: continue
                 day = parse_changes(path, TODAY, name)
