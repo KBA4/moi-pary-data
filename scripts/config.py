@@ -26,4 +26,13 @@ FALLBACK_BELLS = {
     },
 }
 KEEP_DAYS = 30          # сколько дней замен хранить на сервере
+
+# Каникулы без весеннего и осеннего периода: в колледже их нет.
+# Зимние: 1–8 января включительно; учебные дни снова с 9 января.
+# Летние: 1 июля–31 августа включительно; новый учебный год с 1 сентября.
+WINTER_START_DAY = 1
+WINTER_END_DAY = 8
+SUMMER_START_MONTH = 7
+SUMMER_END_MONTH = 8
+
 YA_API = "https://cloud-api.yandex.net/v1/disk/public/resources"
