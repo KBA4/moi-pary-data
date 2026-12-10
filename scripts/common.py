@@ -2,8 +2,18 @@ import re
 DAYS = ['Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота']
 # Фамилия И.О.  (допускаем пробелы, дефис в фамилии)
 TEACH = re.compile(r"([А-ЯЁ][а-яё]+(?:-[А-ЯЁ][а-яё]+)?)\s*([А-ЯЁ])\.\s?([А-ЯЁ])\.")
-GROUP = re.compile(r"^([А-ЯЁа-яё]{1,6})\s+(\d{2})-(\d)\b")
+# В старых бланках между кодом группы и годом есть пробел
+# ("МЧМ 26-1"), а в новых PDF Word иногда склеивает его
+# ("МЧМ26-1"). Оба варианта должны давать одно имя группы.
+GROUP = re.compile(r"^([А-ЯЁа-яё]{1,6})\s*(\d{2})-(\d)\b")
 CAB = re.compile(r"^(М\s?\d{1,3}|\d{1,3})\b")
+
+def normalize_group(group):
+    s = re.sub(r"\s+", " ", (group or "").strip())
+    m = GROUP.match(s)
+    if not m:
+        return s
+    return f"{m.group(1)} {m.group(2)}-{m.group(3)}{s[m.end():]}"
 
 def teacher_key(m):
     return f"{m.group(1)} {m.group(2)}.{m.group(3)}."
