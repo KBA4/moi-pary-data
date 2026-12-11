@@ -1,6 +1,6 @@
 """Разбор PDF с недельным расписанием одного курса -> dict.
 Макет: сверху названия групп (каждая группа = 2 подколонки: белая | зелёная неделя),
-слева номер пары; дни недели идут блоками, новый день начинается когда номер пары снова 1.
+слева номер пары; блоки дней разделены красными линиями. Запасной признак — номер пары 1.
 Объединённая по горизонтали ячейка (pdfplumber отдаёт None во 2-й подколонке) = пара на обе недели."""
 import re, pdfplumber
 from collections import Counter
@@ -55,11 +55,27 @@ def parse_cell(raw, vocab, surnames):
         lesson["teachers"] = teachers
     return lesson
 
+def _day_starts(page, table):
+    # Дневная граница состоит из красных отрезков по всей ширине групп.
+    left, _, right, _ = table.bbox
+    spans = {}
+    for rect in page.rects:
+        if rect.get("non_stroking_color") == (1, 0, 0) and rect["height"] < 2 and rect["width"] > 10:
+            overlap = min(rect["x1"], right) - max(rect["x0"], left)
+            if overlap > 0:
+                top = round(rect["top"], 1)
+                spans[top] = spans.get(top, 0) + overlap
+    boundaries = [top for top, width in spans.items() if width >= (right - left) * 0.8]
+    starts = {i for i, row in enumerate(table.rows[2:], 2)
+              if any(abs(row.bbox[1] - top) <= 1 for top in boundaries)}
+    return starts | {1} if len(starts) == 5 else None
+
+
 def parse_schedule(path):
     with pdfplumber.open(path) as pdf:
-        tables = []
-        for p in pdf.pages:
-            tables += p.extract_tables()
+        extracted = [(table.extract(), _day_starts(page, table))
+                     for page in pdf.pages for table in page.find_tables()]
+    tables = [rows for rows, _ in extracted]
     vocab = _build_vocab(tables)
     cnt = {}
     for t in tables:
@@ -70,7 +86,7 @@ def parse_schedule(path):
     surnames = {k: next(iter(v)) for k, v in cnt.items() if len(v) == 1}
 
     groups = {}
-    for t in tables:
+    for t, day_starts in extracted:
         if not t or not t[0] or len(t[0]) < 4: continue
         hdr = t[0]
         starts = [c for c in range(2, len(hdr)) if (hdr[c] or "").strip()]
@@ -80,9 +96,11 @@ def parse_schedule(path):
             end = starts[i + 1] if i + 1 < len(starts) else len(hdr)
             spans.append((hdr[c].strip(), c, end))
         day = -1
-        for r in t[1:]:
+        for row_index, r in enumerate(t[1:], 1):
             num = (r[1] or "").strip() if len(r) > 1 else ""
-            if num == "1": day += 1
+            starts_day = row_index in day_starts if day_starts is not None else num == "1"
+            if starts_day:
+                day += 1
             if day < 0: continue
             pair = int(num) if num.isdigit() else 0   # 0 = «Разговоры о важном»
             for name, c0, c1 in spans:
