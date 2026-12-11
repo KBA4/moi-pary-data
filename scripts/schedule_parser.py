@@ -37,9 +37,10 @@ def parse_cell(raw, vocab, surnames):
     s = _join_lines(_lines(raw), vocab)
     if not s or s in ("-", "---"):
         return None
-    m = TEACH.search(s)
+    matches = list(TEACH.finditer(s))
     teacher = cab = None; subject = s
-    if m:
+    if matches:
+        m = matches[0]
         subject = s[:m.start()].strip()
         teacher = teacher_key(m)
         mc = CAB.match(s[m.end():].strip())
@@ -48,7 +49,11 @@ def parse_cell(raw, vocab, surnames):
         words = s.split(" ")
         if len(words) > 2 and words[-1] in surnames:
             teacher = surnames[words[-1]]; subject = " ".join(words[:-1])
-    return {"subject": subject, "teacher": teacher, "cab": cab}
+    lesson = {"subject": subject, "teacher": teacher, "cab": cab}
+    teachers = list(dict.fromkeys(teacher_key(m) for m in matches))
+    if len(teachers) > 1:
+        lesson["teachers"] = teachers
+    return lesson
 
 def parse_schedule(path):
     with pdfplumber.open(path) as pdf:
@@ -93,8 +98,20 @@ def parse_schedule(path):
                     cell["n"] = pair
                     groups.setdefault(name, {}).setdefault(wk, {}).setdefault(str(day), []).append(cell)
     for weeks in groups.values():
-        for wk in weeks.values():
-            for d in wk: wk[d].sort(key=lambda x: x["n"])
+        days = [lessons for week in weeks.values() for lessons in week.values()]
+        teachers_by_subject = {}
+        for lessons in days:
+            for lesson in lessons:
+                if lesson["teacher"]:
+                    teachers = lesson.get("teachers", [lesson["teacher"]])
+                    teachers_by_subject.setdefault(lesson["subject"], set()).update(teachers)
+        for lessons in days:
+            for lesson in lessons:
+                teachers = teachers_by_subject.get(lesson["subject"], ())
+                # Без отметки о подгруппе нельзя выбрать одного из нескольких.
+                if lesson["teacher"] is None and len(teachers) == 1:
+                    lesson["teacher"] = next(iter(teachers))
+            lessons.sort(key=lambda lesson: lesson["n"])
     return groups
 
 if __name__ == "__main__":
