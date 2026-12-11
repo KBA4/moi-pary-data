@@ -9,7 +9,7 @@ import college_site, yadisk
 from schedule_parser import parse_schedule
 
 # Изменение формата расписания требует повторного разбора даже для прежних PDF.
-SCHEDULE_PARSER_VERSION = 2
+SCHEDULE_PARSER_VERSION = 3
 from changes_parser import parse_changes
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
