@@ -7,6 +7,9 @@ from config import *
 from common import academic_start_year
 import college_site, yadisk
 from schedule_parser import parse_schedule
+
+# Изменение формата расписания требует повторного разбора даже для прежних PDF.
+SCHEDULE_PARSER_VERSION = 2
 from changes_parser import parse_changes
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -73,7 +76,7 @@ def main():
                 it = items[0]
                 ext = os.path.splitext(it["name"])[1].lower() or ".pdf"
                 path = yadisk.download(links[course], it, os.path.join(tmp, f"c{course}{ext}"))
-            h = sha(path)
+            h = f"v{SCHEDULE_PARSER_VERSION}:{sha(path)}"
             if hashes.get(str(course)) == h and os.path.exists(os.path.join(DATA, f"schedule_c{course}.json")):
                 continue
             groups = parse_schedule(path)
